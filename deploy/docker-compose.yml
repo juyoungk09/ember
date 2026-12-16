@@ -1,0 +1,43 @@
+# rock5t에서: docker compose up -d --build   (.env는 같은 폴더에)
+#
+# Docker 소켓은 ember-agent에 직접 넘기지 않고 docker-socket-proxy를 거친다.
+# 기본은 읽기 전용(POST=0): 서비스 목록과 상세만 볼 수 있고, 다시 시작은 꺼져 있다.
+# 다시 시작을 켜는 방법과 위험은 docs/INSTALL.md "다시 시작 기능 켜기"를 본다.
+services:
+  ember-agent:
+    image: ember-agent:latest
+    build:
+      context: ../agent
+      platforms: [linux/arm64]
+    restart: unless-stopped
+    depends_on: [docker-proxy]
+    environment:
+      EMBER_TOKEN: ${EMBER_TOKEN:?EMBER_TOKEN을 .env에 설정하세요}
+      EMBER_HOST: ${EMBER_HOST:-rock5t}
+      EMBER_DOCKER_SOCKET: tcp://docker-proxy:2375
+      EMBER_RESTARTABLE: ${EMBER_RESTARTABLE:-}   # 예: portfolio,booking,agent,bot
+      EMBER_THERMAL_ZONE: ${EMBER_THERMAL_ZONE:-} # 자동 선택이 틀리면 type 이름
+    volumes:
+      - /sys/class/thermal:/host/thermal:ro
+    ports:
+      - "${EMBER_BIND:-127.0.0.1}:8787:8787"   # Tailscale을 쓰면 127.0.0.1로 두고 tailscale serve로 연다
+    networks: [ember]
+
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:v0.5.0
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      POST: ${EMBER_DOCKER_POST:-0}          # 1이면 컨테이너 생성/exec/삭제까지 열린다 (INSTALL.md 참고)
+      ALLOW_RESTARTS: ${EMBER_DOCKER_POST:-0}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [ember]   # 포트를 밖으로 열지 않는다
+
+networks:
+  ember: {}
+
+# 위젯에 보일 컨테이너에는 아래 라벨을 붙인다.
+#   labels:
+#     ember.show: "true"
+#     ember.name: portfolio   # 선택. 없으면 컨테이너 이름
